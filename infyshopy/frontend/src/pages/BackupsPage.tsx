@@ -42,7 +42,7 @@ export const BackupsPage: React.FC = () => {
         </div>
 
         <div className="pt-2 flex justify-between items-center border-t border-gray-100">
-          <span className="text-gray-500 text-xs">Account: {user?.email}</span>
+          <span className="text-gray-500 text-xs">Account: {user?.username}</span>
           <button
             type="button"
             onClick={handleBackup}

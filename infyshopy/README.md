@@ -122,7 +122,7 @@ This architecture adheres strictly to separation of concerns:
   - `☁ Drive Backup`: Local WAL snapshot and Google Drive cloud backup trigger.
   - `⏱ Recent Activity`: Realtime summary of compiled catalog batches.
 - **Account & Session Bar**:
-  - Displays authenticated user (`Signed In as demo@infyshopy.in`).
+  - Displays the authenticated username (credentials are never shown in the UI).
   - Active wallet credits pill (`20 credits`).
   - `+ Recharge`: UPI credit recharge modal (50 credits @ ₹500, 120 credits @ ₹1,000 via `infyshopy.pay@icici`).
   - `🔄 Refresh`: Refreshes session balance from SQLite.
@@ -225,14 +225,13 @@ npm run dev
 * Studio Web Application: `http://localhost:3000/`
 * Production Build: `npm run build` *(Compiles in <500ms with TypeScript checking)*
 
-### 3. Pre-Configured Test Credentials
+### 3. Authorized Account & Security
 
-| Field | Value |
-| :--- | :--- |
-| **Email** | `demo@infyshopy.in` |
-| **Password** | `demo12345` |
-| **Seller Code** | `INFY-DEMO` |
-| **Initial Wallet Balance** | `20 Credits` |
+* **JWT authentication (HS256)** is issued on login and stored in an `HttpOnly`, `SameSite` cookie (never in `localStorage`).
+* **Single authorized account only** — registration is disabled and all other sessions are rejected.
+* Credentials are configured server-side in `infyshopy/backend/.env` via `AUTH_USERNAME` and `AUTH_PASSWORD`, stored as a bcrypt hash in SQLite, and are **never displayed on the sign-in screen or sent to the browser**.
+* **Security hardening**: parameterized SQL queries, strict username allowlist validation, login rate limiting, recursive XSS input sanitisation, hardened HTTP headers (CSP, `X-Frame-Options`, `X-Content-Type-Options`), and same-origin CSRF checks.
+* **Seller Code**: `INFY-AMAN` · **Initial Wallet Balance**: `20 Credits`.
 
 ---
 

@@ -132,7 +132,7 @@ const ProtectedLayout: React.FC = () => {
                 Automated background backup ensures that your master SKU records, image CDN links, and compiled marketplace spreadsheets are securely retained.
               </p>
               <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-[11px]">
-                ✓ Auto-sync is currently active for seller account <strong>{user.email}</strong>.
+                ✓ Auto-sync is currently active for seller account <strong>{user.username}</strong>.
               </div>
             </div>
             <div className="flex justify-end pt-2">

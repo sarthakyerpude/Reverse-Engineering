@@ -1,69 +1,73 @@
+const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const {
+  JWT_SECRET,
+  JWT_ISSUER,
+  JWT_AUDIENCE,
+  JWT_ALGORITHM,
+  JWT_EXPIRES_IN
+} = require('../config/security');
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET ||
-  process.env.JWT_SECRET ||
-  'infyshopy-stateless-session-secret-v1';
+// In-memory deny-list for tokens revoked via logout (defence in depth on top
+// of deleting the server-side session row).
+const revokedJtis = new Map();
 
-const revokedTokens = new Set();
-
-function toBase64Url(input) {
-  return Buffer.from(input, 'utf8').toString('base64url');
+function cleanupRevoked() {
+  const now = Date.now();
+  for (const [jti, expMs] of revokedJtis.entries()) {
+    if (expMs <= now) revokedJtis.delete(jti);
+  }
 }
 
-function fromBase64Url(input) {
-  return Buffer.from(input, 'base64url').toString('utf8');
-}
-
-function sign(encodedPayload) {
-  return crypto
-    .createHmac('sha256', SESSION_SECRET)
-    .update(encodedPayload)
-    .digest('base64url');
-}
-
-function createSignedToken(user, ttlMs = 7 * 24 * 60 * 60 * 1000) {
-  const payload = {
-    uid: user.id,
-    email: user.email,
-    fullName: user.full_name ?? user.fullName ?? '',
-    role: user.role || 'owner',
-    sellerCode: user.seller_code ?? user.sellerCode ?? '',
-    balance: user.balance_credits ?? user.balance ?? 20,
-    exp: Date.now() + ttlMs,
-    jti: crypto.randomBytes(12).toString('hex')
+/**
+ * Create a standards-compliant JSON Web Token (HS256) for the signed-in user.
+ */
+function createSignedToken(user, ttlMs) {
+  const options = {
+    algorithm: JWT_ALGORITHM,
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE,
+    jwtid: crypto.randomUUID()
   };
-  const encoded = toBase64Url(JSON.stringify(payload));
-  const signature = sign(encoded);
-  return `${encoded}.${signature}`;
+  if (typeof ttlMs === 'number') {
+    options.expiresIn = Math.max(1, Math.floor(ttlMs / 1000));
+  } else {
+    options.expiresIn = JWT_EXPIRES_IN;
+  }
+
+  return jwt.sign(
+    {
+      sub: user.id,
+      username: user.username,
+      role: user.role || 'owner'
+    },
+    JWT_SECRET,
+    options
+  );
 }
 
+/**
+ * Verify a JWT signature, issuer, audience, algorithm and expiry.
+ * Returns the decoded payload or null when the token is invalid/revoked.
+ */
 function verifySignedToken(token) {
-  if (!token || typeof token !== 'string' || revokedTokens.has(token)) {
-    return null;
-  }
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-
-  const [encoded, providedSig] = parts;
-  if (!encoded || !providedSig) return null;
-
-  const expectedSig = sign(encoded);
-  const providedBuf = Buffer.from(providedSig);
-  const expectedBuf = Buffer.from(expectedSig);
-
-  if (
-    providedBuf.length !== expectedBuf.length ||
-    !crypto.timingSafeEqual(providedBuf, expectedBuf)
-  ) {
-    return null;
-  }
+  if (!token || typeof token !== 'string') return null;
 
   try {
-    const payload = JSON.parse(fromBase64Url(encoded));
-    if (!payload || !payload.exp || Date.now() > payload.exp) {
-      return null;
+    const payload = jwt.verify(token, JWT_SECRET, {
+      algorithms: [JWT_ALGORITHM],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE
+    });
+
+    if (!payload || typeof payload !== 'object') return null;
+
+    if (payload.jti) {
+      cleanupRevoked();
+      const revokedUntil = revokedJtis.get(payload.jti);
+      if (revokedUntil && revokedUntil > Date.now()) return null;
     }
+
     return payload;
   } catch {
     return null;
@@ -71,8 +75,20 @@ function verifySignedToken(token) {
 }
 
 function revokeToken(token) {
-  if (token) {
-    revokedTokens.add(token);
+  if (!token) return;
+  try {
+    const payload = jwt.verify(token, JWT_SECRET, {
+      algorithms: [JWT_ALGORITHM],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+      ignoreExpiration: true
+    });
+    if (payload && payload.jti) {
+      const expMs = payload.exp ? payload.exp * 1000 : Date.now() + 7 * 24 * 60 * 60 * 1000;
+      revokedJtis.set(payload.jti, expMs);
+    }
+  } catch {
+    // Invalid token: nothing to revoke.
   }
 }
 

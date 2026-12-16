@@ -1,7 +1,7 @@
 export type Marketplace = 'MEESHO' | 'FLIPKART' | 'AMAZON' | 'MYNTRA' | 'SNAPDEAL' | 'SMARTBIZ';
 
 export interface User {
-  email: string;
+  username: string;
   fullName?: string;
   role: string;
   balance: number;

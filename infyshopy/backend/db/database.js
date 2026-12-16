@@ -3,6 +3,10 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const {
+  AUTH_USERNAME,
+  AUTH_PASSWORD
+} = require('../config/security');
 
 const uuidv4 = () => crypto.randomUUID();
 
@@ -25,6 +29,7 @@ function initDb() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
+      username TEXT UNIQUE,
       email TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
       full_name TEXT,
@@ -155,51 +160,92 @@ function initDb() {
     }
   }
 
-  // Clean up any non-demo legacy users
-  db.prepare('DELETE FROM users WHERE email != ?').run('demo@infyshopy.in');
+  // Migrate legacy databases that were created before the username column existed.
+  const userColumns = db.prepare('PRAGMA table_info(users)').all().map((col) => col.name);
+  if (!userColumns.includes('username')) {
+    db.exec('ALTER TABLE users ADD COLUMN username TEXT');
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username)');
 
-  // Seed default demo user: demo@infyshopy.in / demo12345
-  const demoUser = db.prepare('SELECT * FROM users WHERE email = ?').get('demo@infyshopy.in');
-  if (!demoUser) {
+  ensureAuthorizedUser();
+}
+
+/**
+ * Enforce the single-account policy:
+ *  - Every other account and its sessions/data are removed.
+ *  - The authorized account is created (or repaired) with a bcrypt hash of the
+ *    server-side configured password.
+ */
+function ensureAuthorizedUser() {
+  const username = AUTH_USERNAME;
+
+  // Remove any legacy / non-authorized accounts. Sessions, brands, tasks and
+  // transactions are deleted via ON DELETE CASCADE.
+  db.prepare('DELETE FROM users WHERE username IS NULL OR LOWER(username) != ?').run(username);
+
+  let user = db.prepare('SELECT * FROM users WHERE LOWER(username) = LOWER(?)').get(username);
+
+  if (!user) {
     const userId = uuidv4();
-    const hash = bcrypt.hashSync('demo12345', 10);
+    const hash = bcrypt.hashSync(AUTH_PASSWORD, 12);
     db.prepare(`
-      INSERT INTO users (id, email, password_hash, full_name, phone, country_code, role, balance_credits, seller_code, categories_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(userId, 'demo@infyshopy.in', hash, 'Demo Seller', '9876543210', '+91', 'owner', 20, 'INFY-DEMO', JSON.stringify(['Sarees', 'Kurtis']));
+      INSERT INTO users (id, username, email, password_hash, full_name, phone, country_code, role, balance_credits, seller_code, categories_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      userId,
+      username,
+      `${username}@infyshopy.local`,
+      hash,
+      'Aman Malik',
+      '',
+      '+91',
+      'owner',
+      20,
+      'INFY-AMAN',
+      JSON.stringify(['Sarees', 'Kurtis'])
+    );
+    user = getUserById(userId);
+  } else if (!bcrypt.compareSync(AUTH_PASSWORD, user.password_hash)) {
+    // Credentials are fixed by server configuration; keep the stored hash in sync.
+    const hash = bcrypt.hashSync(AUTH_PASSWORD, 12);
+    db.prepare('UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(hash, user.id);
+    user = getUserById(user.id);
+  }
 
-    // Seed initial brands for this user
+  // Drop any lingering sessions that do not belong to the authorized account.
+  db.prepare('DELETE FROM sessions WHERE user_id != ?').run(user.id);
+
+  // Seed initial brands for the authorized account once.
+  const brandCount = db.prepare('SELECT COUNT(*) as count FROM brands WHERE user_id = ?').get(user.id).count;
+  if (brandCount === 0) {
     const insertBrand = db.prepare('INSERT INTO brands (id, user_id, brand_name, manufacturer, packer, hsn_code, gst_percent) VALUES (?, ?, ?, ?, ?, ?, ?)');
     const defaultBrands = ['Madhu Saree', 'Infyshopy', 'Being Stylo', 'Maa Ambey', 'Smart Biz'];
     for (const b of defaultBrands) {
-      insertBrand.run(uuidv4(), userId, b, 'Textile Atelier Surat / Delhi', 'Textile Atelier Surat / Delhi', '5407', 5.0);
+      insertBrand.run(uuidv4(), user.id, b, 'Textile Atelier Surat / Delhi', 'Textile Atelier Surat / Delhi', '5407', 5.0);
     }
+  }
 
-    // Seed initial welcome transaction
+  // Seed initial welcome transaction once.
+  const txCount = db.prepare('SELECT COUNT(*) as count FROM wallet_transactions WHERE user_id = ?').get(user.id).count;
+  if (txCount === 0) {
     db.prepare(`
       INSERT INTO wallet_transactions (id, user_id, type, amount, description, reference_id)
       VALUES (?, ?, 'credit', 20, 'Initial trial credits granted', 'SYS-WELCOME-20')
-    `).run(uuidv4(), userId);
+    `).run(uuidv4(), user.id);
   }
 }
 
-// User Helpers
+// User Helpers (all queries use bound parameters to prevent SQL injection)
+function findUserByUsername(username) {
+  return db.prepare('SELECT * FROM users WHERE LOWER(username) = LOWER(?)').get(String(username || ''));
+}
+
 function findUserByEmail(email) {
-  return db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').get(email);
+  return db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').get(String(email || ''));
 }
 
 function getUserById(id) {
   return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
-}
-
-function createUser({ email, password, fullName = '', phone = '', countryCode = '+91', categories = [] }) {
-  const id = uuidv4();
-  const hash = bcrypt.hashSync(password, 10);
-  db.prepare(`
-    INSERT INTO users (id, email, password_hash, full_name, phone, country_code, role, balance_credits, categories_json)
-    VALUES (?, ?, ?, ?, ?, ?, 'owner', 20, ?)
-  `).run(id, email, hash, fullName, phone, countryCode, JSON.stringify(categories));
-  return getUserById(id);
 }
 
 function updateUserCredits(userId, newBalance) {
@@ -215,7 +261,7 @@ function createSession(userId, token, expiresAt) {
 
 function findSessionByToken(token) {
   const session = db.prepare(`
-    SELECT s.*, u.email, u.full_name, u.role, u.balance_credits, u.seller_code, u.phone, u.country_code
+    SELECT s.*, u.username, u.email, u.full_name, u.role, u.balance_credits, u.seller_code, u.phone, u.country_code
     FROM sessions s
     JOIN users u ON s.user_id = u.id
     WHERE s.token = ? AND datetime(s.expires_at) > datetime('now')
@@ -300,9 +346,9 @@ initDb();
 module.exports = {
   db,
   initDb,
+  findUserByUsername,
   findUserByEmail,
   getUserById,
-  createUser,
   updateUserCredits,
   createSession,
   findSessionByToken,

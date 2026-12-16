@@ -4,8 +4,7 @@ import type { User } from '../types';
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
-  register: (data: { email: string; password: string; name?: string; phone?: string; countryCode?: string; categories?: string[] }) => Promise<{ ok: boolean; error?: string }>;
+  login: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -40,36 +39,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     checkSession();
   }, []);
 
-  const login = async (email: string, password: string) => {
+  const login = async (username: string, password: string) => {
     try {
       const res = await fetch('/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ email, password })
+        cache: 'no-store',
+        body: JSON.stringify({ username, password })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         return { ok: false, error: data.error || 'Login failed' };
-      }
-      await checkSession();
-      return { ok: true };
-    } catch (err: any) {
-      return { ok: false, error: err.message || 'Connection error' };
-    }
-  };
-
-  const register = async (regData: { email: string; password: string; name?: string; phone?: string; countryCode?: string; categories?: string[] }) => {
-    try {
-      const res = await fetch('/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(regData)
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        return { ok: false, error: data.error || 'Registration failed' };
       }
       await checkSession();
       return { ok: true };
@@ -87,7 +68,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshSession: checkSession }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, refreshSession: checkSession }}>
       {children}
     </AuthContext.Provider>
   );
@@ -100,4 +81,3 @@ export const useAuth = () => {
   }
   return context;
 };
-

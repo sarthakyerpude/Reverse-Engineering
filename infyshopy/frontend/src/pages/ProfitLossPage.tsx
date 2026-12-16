@@ -109,7 +109,7 @@ export const ProfitLossPage: React.FC = () => {
         <div>
           <label className="block font-semibold text-gray-700 mb-1">GST Account</label>
           <select className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs font-medium text-gray-800">
-            <option>{user?.email || 'Primary Account'} (INFY-773)</option>
+            <option>{user?.username || 'Primary Account'} (INFY-773)</option>
             <option>Secondary Brand Account</option>
           </select>
         </div>

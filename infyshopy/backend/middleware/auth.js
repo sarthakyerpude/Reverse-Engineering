@@ -1,62 +1,46 @@
-const { findSessionByToken, findUserByEmail, getUserById } = require('../db/database');
+const { findUserByUsername, getUserById } = require('../db/database');
 const { verifySignedToken } = require('../utils/sessionToken');
+const { isAuthorizedUsername } = require('../config/security');
 
+/**
+ * Extracts and verifies the JWT from the HttpOnly cookie or Bearer header.
+ * Only the single authorized account is ever allowed through.
+ */
 function authMiddleware(req, res, next) {
-  // Read session cookie or Authorization header
-  const token = req.cookies?.infy_auth_session || req.headers['authorization']?.replace(/^Bearer\s+/i, '');
+  req.user = null;
 
-  if (!token) {
-    req.user = null;
-    return next();
-  }
+  const cookieToken = req.cookies?.infy_auth_session;
+  const headerToken = req.headers['authorization']?.replace(/^Bearer\s+/i, '');
+  const token = cookieToken || headerToken;
 
-  const session = findSessionByToken(token);
-  if (session) {
-    req.user = {
-      id: session.user_id,
-      email: session.email,
-      fullName: session.full_name,
-      role: session.role,
-      balance: session.balance_credits,
-      sellerCode: session.seller_code,
-      phone: session.phone,
-      countryCode: session.country_code
-    };
-    req.sessionToken = token;
-    return next();
-  }
+  if (!token) return next();
 
-  // Serverless fallback: verify stateless HMAC-signed session token across ephemeral /tmp instances
   const payload = verifySignedToken(token);
-  if (!payload) {
-    req.user = null;
-    return next();
-  }
+  if (!payload) return next();
 
-  const dbUser = getUserById(payload.uid) || (payload.email ? findUserByEmail(payload.email) : null);
-  req.user = dbUser
-    ? {
-        id: dbUser.id,
-        email: dbUser.email,
-        fullName: dbUser.full_name,
-        role: dbUser.role,
-        balance: dbUser.balance_credits,
-        sellerCode: dbUser.seller_code,
-        phone: dbUser.phone,
-        countryCode: dbUser.country_code
-      }
-    : {
-        id: payload.uid,
-        email: payload.email,
-        fullName: payload.fullName || '',
-        role: payload.role || 'owner',
-        balance: payload.balance ?? 20,
-        sellerCode: payload.sellerCode || '',
-        phone: '',
-        countryCode: '+91'
-      };
+  // Hard gate: tokens for any other username are rejected.
+  if (!isAuthorizedUsername(payload.username)) return next();
+
+  const dbUser =
+    getUserById(payload.sub) ||
+    findUserByUsername(payload.username);
+
+  if (!dbUser || !isAuthorizedUsername(dbUser.username)) return next();
+
+  req.user = {
+    id: dbUser.id,
+    username: dbUser.username,
+    email: dbUser.email,
+    fullName: dbUser.full_name,
+    role: dbUser.role,
+    balance: dbUser.balance_credits,
+    sellerCode: dbUser.seller_code,
+    phone: dbUser.phone,
+    countryCode: dbUser.country_code
+  };
   req.sessionToken = token;
-  next();
+  req.jwtPayload = payload;
+  return next();
 }
 
 function requireAuth(req, res, next) {
@@ -70,4 +54,3 @@ module.exports = {
   authMiddleware,
   requireAuth
 };
-

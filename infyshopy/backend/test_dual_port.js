@@ -102,8 +102,8 @@ async function testArchitecture() {
         'Origin': FRONTEND_URL
       },
       body: JSON.stringify({
-        email: 'demo@infyshopy.in',
-        password: 'demo12345'
+        username: 'amanmalik',
+        password: 'amanmalik@123456'
       })
     });
     assert.strictEqual(res.status, 200);
@@ -123,7 +123,7 @@ async function testArchitecture() {
     assert.strictEqual(res.status, 200);
     const data = await res.json();
     assert.strictEqual(data.authenticated, true);
-    assert.strictEqual(data.user.email, 'demo@infyshopy.in');
+    assert.strictEqual(data.user.username, 'amanmalik');
     assert.ok(typeof data.user.balance === 'number');
   });
 

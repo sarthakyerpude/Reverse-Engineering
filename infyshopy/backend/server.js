@@ -5,11 +5,19 @@ const cors = require('cors');
 
 const sameOriginCheck = require('./middleware/sameOrigin');
 const { authMiddleware } = require('./middleware/auth');
+const { securityHeaders, sanitizeRequestBody } = require('./middleware/security');
 const authRoutes = require('./routes/auth');
 const apiRoutes = require('./routes/api');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+// Hide server fingerprint and trust the platform proxy for accurate client IPs.
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+// Hardened security headers + XSS input sanitisation for every request.
+app.use(securityHeaders);
 
 // Enable CORS with credentials for local dev and deployed frontend origins
 const allowedOrigins = [
@@ -39,7 +47,10 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
 
-// Apply global authentication extractor
+// Sanitize user-controlled strings (blocks stored/reflected XSS payloads)
+app.use(sanitizeRequestBody);
+
+// Apply global JWT authentication extractor (single authorized account only)
 app.use(authMiddleware);
 
 // Same-Origin CSRF Gate (matching live infyshopy.in protection)
@@ -58,7 +69,7 @@ app.get('/', (req, res) => {
     status: 'online',
     timestamp: new Date().toISOString(),
     endpoints: {
-      auth: ['/auth/login', '/auth/register', '/auth/session', '/auth/logout'],
+      auth: ['/auth/login', '/auth/session', '/auth/logout'],
       api: [
         '/api/state',
         '/api/overview',

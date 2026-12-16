@@ -58,14 +58,14 @@ async function runTests() {
         'origin': 'http://localhost:5000'
       },
       body: JSON.stringify({
-        email: 'demo@infyshopy.in',
-        password: 'demo12345'
+        username: 'amanmalik',
+        password: 'amanmalik@123456'
       })
     });
     assert.strictEqual(res.status, 200);
     const data = await res.json();
-    assert.strictEqual(data.user.email, 'demo@infyshopy.in');
-    assert.strictEqual(data.user.sellerCode, 'INFY-DEMO');
+    assert.strictEqual(data.user.username, 'amanmalik');
+    assert.strictEqual(data.user.sellerCode, 'INFY-AMAN');
 
     // Extract cookie
     const rawCookie = res.headers.get('set-cookie');
@@ -81,7 +81,7 @@ async function runTests() {
     assert.strictEqual(res.status, 200);
     const data = await res.json();
     assert.strictEqual(data.authenticated, true);
-    assert.strictEqual(data.user.email, 'demo@infyshopy.in');
+    assert.strictEqual(data.user.username, 'amanmalik');
     assert.ok(data.user.balance >= 0);
   });
 

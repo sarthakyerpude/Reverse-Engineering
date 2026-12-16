@@ -61,7 +61,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenReferral, onOpenBackup }) 
           {user ? (
             <div className="px-3 py-1 bg-white border border-[#cbd8cf] rounded-md flex items-center gap-1 text-[11px] shadow-xs">
               <span className="text-gray-500">Signed In as</span>
-              <span className="font-semibold text-[#143e32]">{user.email}</span>
+              <span className="font-semibold text-[#143e32]">{user.username}</span>
             </div>
           ) : (
             <div className="px-3 py-1 bg-white border border-[#cbd8cf] rounded-md text-[11px] text-gray-500">
