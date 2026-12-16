@@ -5,7 +5,8 @@ const {
   JWT_ISSUER,
   JWT_AUDIENCE,
   JWT_ALGORITHM,
-  JWT_EXPIRES_IN
+  JWT_EXPIRES_IN,
+  JWT_TOKEN_VERSION
 } = require('../config/security');
 
 // In-memory deny-list for tokens revoked via logout (defence in depth on top
@@ -39,7 +40,8 @@ function createSignedToken(user, ttlMs) {
     {
       sub: user.id,
       username: user.username,
-      role: user.role || 'owner'
+      role: user.role || 'owner',
+      tv: JWT_TOKEN_VERSION
     },
     JWT_SECRET,
     options
@@ -61,6 +63,9 @@ function verifySignedToken(token) {
     });
 
     if (!payload || typeof payload !== 'object') return null;
+
+    // Reject any token issued before the current global session epoch.
+    if (payload.tv !== JWT_TOKEN_VERSION) return null;
 
     if (payload.jti) {
       cleanupRevoked();

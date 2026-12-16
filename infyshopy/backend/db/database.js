@@ -5,7 +5,8 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const {
   AUTH_USERNAME,
-  AUTH_PASSWORD
+  AUTH_PASSWORD,
+  JWT_TOKEN_VERSION
 } = require('../config/security');
 
 const uuidv4 = () => crypto.randomUUID();
@@ -138,6 +139,11 @@ function initDb() {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS app_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
   `);
 
   // Seed default categories
@@ -168,6 +174,23 @@ function initDb() {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username)');
 
   ensureAuthorizedUser();
+  enforceSessionEpoch();
+}
+
+/**
+ * Global logout on token-version change:
+ * When JWT_TOKEN_VERSION is bumped, every stored session row is destroyed and
+ * the new epoch is recorded. Combined with the `tv` claim check in the JWT
+ * verifier, this invalidates every token issued under older versions.
+ */
+function enforceSessionEpoch() {
+  const current = String(JWT_TOKEN_VERSION);
+  const stored = db.prepare("SELECT value FROM app_meta WHERE key = 'jwt_token_version'").get();
+
+  if (!stored || stored.value !== current) {
+    db.prepare('DELETE FROM sessions').run();
+    db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('jwt_token_version', ?)").run(current);
+  }
 }
 
 /**

@@ -21,6 +21,9 @@ const JWT_AUDIENCE = 'infyshopy-studio';
 const JWT_ALGORITHM = 'HS256';
 const JWT_EXPIRES_IN = '7d';
 const JWT_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+// Global session epoch. Every issued JWT embeds this value; tokens without
+// the current value are rejected. Bumping it invalidates ALL existing logins.
+const JWT_TOKEN_VERSION = 2;
 
 // Strict username allowlist: blocks SQL injection and XSS payloads outright.
 const USERNAME_PATTERN = /^[a-z0-9_.-]{3,32}$/;
@@ -56,6 +59,7 @@ module.exports = {
   JWT_ALGORITHM,
   JWT_EXPIRES_IN,
   JWT_COOKIE_MAX_AGE_MS,
+  JWT_TOKEN_VERSION,
   USERNAME_PATTERN,
   MAX_PASSWORD_LENGTH,
   normalizeUsername,
